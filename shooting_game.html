@@ -1,0 +1,1349 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1b2230">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<title>クリックシューティング - ピースフル・レンジ</title>
+<style>
+  :root{
+    --sky1:#aee4ff;
+    --sky2:#e9fbff;
+    --ground:#8fd17a;
+    --ui-bg:rgba(20,30,40,0.55);
+    --accent:#ffd23f;
+  }
+  *{box-sizing:border-box; user-select:none;}
+  html,body{
+    margin:0; padding:0; height:100%; overflow:hidden;
+    font-family:"Hiragino Sans","Yu Gothic",sans-serif;
+    background:#222;
+  }
+  #stage{
+    position:relative;
+    width:100%; height:100%;
+    background:linear-gradient(to bottom, var(--sky1) 0%, var(--sky2) 55%, var(--ground) 55%, var(--ground) 100%);
+    cursor:none;
+    overflow:hidden;
+    touch-action:none;
+    -webkit-touch-callout:none;
+  }
+  /* 雲 */
+  .cloud{
+    position:absolute;
+    width:120px; height:40px;
+    background:rgba(255,255,255,0.85);
+    border-radius:50px;
+    filter:blur(0.5px);
+    opacity:0.9;
+  }
+  .cloud::before, .cloud::after{
+    content:"";
+    position:absolute;
+    background:rgba(255,255,255,0.85);
+    border-radius:50%;
+  }
+  .cloud::before{ width:60px; height:60px; top:-25px; left:10px; }
+  .cloud::after{ width:50px; height:50px; top:-18px; left:55px; }
+
+  /* ターゲット */
+  .target{
+    position:absolute;
+    width:70px; height:70px;
+    border-radius:50%;
+    border:2px solid #6b4226;
+    transform:translate(-50%,-50%) scale(0);
+    box-shadow:0 6px 10px rgba(0,0,0,0.25);
+    transition: transform 0.18s cubic-bezier(.2,1.6,.4,1);
+    background:
+      radial-gradient(circle closest-side at 50% 50%, #fff 0 8%, #ff5b5b 8% 22%, #fff 22% 36%, #ff5b5b 36% 50%, #fff 50% 64%, #ff5b5b 64% 78%, #ff5b5b 78% 100%);
+    cursor:none;
+  }
+  .target.show{ transform:translate(-50%,-50%) scale(1); }
+  .target.size-medium{
+    background:
+      radial-gradient(circle closest-side at 50% 50%, #fff 0 8%, #3fc6ff 8% 22%, #fff 22% 36%, #3fc6ff 36% 50%, #fff 50% 64%, #3fc6ff 64% 78%, #3fc6ff 78% 100%);
+  }
+  /* 小サイズ(=最難関)とボーナスは赤・水色と同じ構造のゴールド配色 */
+  .target.gold,
+  .target.size-small{
+    background:
+      radial-gradient(circle closest-side at 50% 50%, #fff 0 8%, #d4af37 8% 22%, #fff 22% 36%, #d4af37 36% 50%, #fff 50% 64%, #d4af37 64% 78%, #f0d27a 78% 100%);
+  }
+  .target.bonus::after{
+    content:"★";
+    position:absolute; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    color:#fff; font-size:22px; text-shadow:0 0 4px #d99500;
+  }
+  .target.urgent{
+    box-shadow:0 0 0 3px rgba(255,255,255,0.9), 0 6px 10px rgba(0,0,0,0.25);
+  }
+  .target.moving{
+    box-shadow:0 0 0 3px rgba(255,255,255,0.9), 0 0 18px 4px rgba(255,255,255,0.35), 0 6px 10px rgba(0,0,0,0.25);
+  }
+
+  /* クロスヘア(カーソル) */
+  #crosshair{
+    position:absolute;
+    width:72px; height:72px;
+    margin-left:-36px; margin-top:-36px;
+    pointer-events:none;
+    z-index:50;
+    transition: transform 0.06s ease-out;
+  }
+  #crosshair svg{ width:100%; height:100%; display:block; }
+  #crosshair.fire{ transform:scale(0.78); }
+
+  /* HUD */
+  #hud{
+    position:absolute; top:0; left:0; right:0;
+    display:flex; justify-content:space-between; align-items:flex-start;
+    padding:18px 22px;
+    z-index:40;
+    pointer-events:none;
+  }
+  .panel{
+    background:var(--ui-bg);
+    color:#fff;
+    padding:10px 18px;
+    border-radius:14px;
+    font-size:18px;
+    letter-spacing:1px;
+    box-shadow:0 4px 10px rgba(0,0,0,0.25);
+    backdrop-filter: blur(2px);
+  }
+  .panel b{ font-size:24px; color:var(--accent); }
+  #combo{
+    position:absolute; top:80px; left:50%;
+    transform:translateX(-50%) scale(0.8);
+    color:#fff; font-size:20px; font-weight:bold;
+    text-shadow:0 0 8px #ff8c00, 0 0 2px #000;
+    opacity:0;
+    transition: all 0.15s ease-out;
+    pointer-events:none;
+    z-index:45;
+  }
+  #combo.pop{ opacity:1; transform:translateX(-50%) scale(1.15); }
+  #combo.pop.bounce{
+    animation: comboBounce 0.32s ease-out;
+  }
+  #combo.big{ font-size:27px; }
+  @keyframes comboBounce{
+    0%{ transform:translateX(-50%) translateY(0) scale(0.9); }
+    45%{ transform:translateX(-50%) translateY(-14px) scale(1.2); }
+    100%{ transform:translateX(-50%) translateY(0) scale(1.15); }
+  }
+
+  #timeUpBanner{
+    position:absolute; top:50%; left:50%;
+    transform:translate(-50%,-50%) scale(0.5);
+    color:#fff;
+    font-size:clamp(34px, 11vw, 64px);
+    font-weight:900;
+    letter-spacing:clamp(0.5px, 0.6vw, 3px);
+    white-space:nowrap;
+    text-shadow:
+      0 0 18px rgba(255,80,80,0.7),
+      0 0 40px rgba(255,80,80,0.4),
+      0 4px 0 rgba(0,0,0,0.3);
+    opacity:0;
+    pointer-events:none;
+    z-index:80;
+  }
+  #timeUpBanner.show{
+    animation: timeUpRise 2.2s cubic-bezier(.2,.7,.3,1) forwards;
+  }
+  @keyframes timeUpRise{
+    0%{ opacity:0; transform:translate(-50%,-50%) translateY(40px) scale(0.6); }
+    15%{ opacity:1; transform:translate(-50%,-50%) translateY(0) scale(1.05); }
+    25%{ opacity:1; transform:translate(-50%,-50%) translateY(-4px) scale(1); }
+    75%{ opacity:1; transform:translate(-50%,-50%) translateY(-10px) scale(1); }
+    100%{ opacity:0; transform:translate(-50%,-50%) translateY(-90px) scale(0.9); }
+  }
+
+  #startScreen, #endScreen{
+    position:absolute; inset:0;
+    background:rgba(10,15,25,0.72);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    color:#fff; text-align:center; z-index:100;
+    cursor:default;
+  }
+  #startScreen h1{
+    font-size:42px; margin-bottom:6px;
+    text-shadow:0 0 18px rgba(255,210,63,0.6);
+  }
+  #startScreen p{ opacity:0.85; margin:4px 0 26px; line-height:1.6; }
+  button{
+    font-size:20px;
+    padding:14px 38px;
+    border-radius:40px;
+    border:none;
+    background:linear-gradient(180deg,#ffe184,#ffb13f);
+    color:#3a2400;
+    font-weight:bold;
+    cursor:pointer;
+    box-shadow:0 6px 0 #c4811f, 0 10px 18px rgba(0,0,0,0.35);
+    transition: transform 0.08s;
+    letter-spacing:2px;
+  }
+  button:active{ transform:translateY(4px); box-shadow:0 2px 0 #c4811f; }
+
+  #endScreen h2{ font-size:38px; margin-bottom:4px;}
+  #finalScore{
+    font-size:88px;
+    font-weight:900;
+    color:var(--accent);
+    margin:10px 0 4px;
+    letter-spacing:1px;
+    text-shadow:
+      0 0 22px rgba(255,210,63,0.7),
+      0 0 50px rgba(255,210,63,0.35),
+      0 4px 0 rgba(120,70,0,0.4);
+  }
+
+  #finalScoreWrap{ position:relative; display:inline-block; }
+  .spark{
+    position:absolute;
+    font-size:15px;
+    color:#fff8d6;
+    opacity:0;
+    pointer-events:none;
+    text-shadow:0 0 6px rgba(255,225,140,0.85);
+    animation: sparkleTwinkle 2.4s ease-in-out infinite;
+  }
+  .spark.s1{ top:12px;  left:-18px; animation-delay:0s; font-size:13px; }
+  .spark.s2{ top:2px; right:-14px; animation-delay:0.6s; font-size:16px; }
+  .spark.s3{ bottom:18px; left:8%;   animation-delay:1.2s; font-size:11px; }
+  .spark.s4{ bottom:10px; right:10%; animation-delay:1.8s; font-size:13px; }
+  @keyframes sparkleTwinkle{
+    0%, 100%{ opacity:0; transform:scale(0.5) rotate(0deg); }
+    50%{ opacity:0.85; transform:scale(1.1) rotate(20deg); }
+  }
+
+  #titleBadge{
+    position:relative;
+    display:inline-block;
+    font-size:19px; font-weight:bold;
+    padding:12px 40px;
+    border-radius:10px;
+    margin-bottom:16px;
+    letter-spacing:2px;
+    border:2px solid rgba(255,255,255,0.55);
+    box-shadow:
+      inset 0 0 0 3px rgba(0,0,0,0.18),
+      inset 0 0 14px rgba(255,255,255,0.08),
+      0 4px 10px rgba(0,0,0,0.3);
+  }
+  #titleBadge::before,
+  #titleBadge::after{
+    content:"❖";
+    position:absolute;
+    top:50%;
+    transform:translateY(-50%);
+    font-size:13px;
+    opacity:0.85;
+  }
+  #titleBadge::before{ left:14px; }
+  #titleBadge::after{ right:14px; }
+  #titleBadge.tier-egg{
+    background:rgba(180,220,150,0.18); color:#bfe8a0;
+    border-color:rgba(191,232,160,0.65);
+  }
+  #titleBadge.tier-skilled{
+    background:rgba(120,190,255,0.18); color:#8fd0ff;
+    border-color:rgba(143,208,255,0.65);
+  }
+  #titleBadge.tier-pro{
+    background:rgba(255,150,200,0.18); color:#ff9fc9;
+    border-color:rgba(255,159,201,0.65);
+  }
+  #titleBadge.tier-gold{
+    background:linear-gradient(90deg, rgba(255,210,63,0.25), rgba(255,150,30,0.25));
+    color:var(--accent);
+    border-color:rgba(255,210,63,0.8);
+    box-shadow:
+      inset 0 0 0 3px rgba(120,80,0,0.3),
+      inset 0 0 16px rgba(255,230,150,0.35),
+      0 0 16px rgba(255,210,63,0.55),
+      0 4px 10px rgba(0,0,0,0.3);
+  }
+
+  #historyBox{
+    background:rgba(255,255,255,0.07);
+    border:1px solid rgba(255,255,255,0.18);
+    border-radius:14px;
+    padding:12px 22px 14px;
+    min-width:260px;
+    max-width:320px;
+    margin-bottom:22px;
+  }
+  #historyTitle{ font-size:15px; opacity:0.85; margin-bottom:8px; letter-spacing:1px; }
+  #historyList{
+    list-style:none; margin:0; padding:0;
+    text-align:left;
+    font-size:16px;
+  }
+  #historyList li{
+    display:flex; justify-content:space-between;
+    padding:4px 4px;
+    border-bottom:1px solid rgba(255,255,255,0.08);
+  }
+  #historyList li:last-child{ border-bottom:none; }
+  #historyList li.best{ color:var(--accent); font-weight:bold; }
+  #historyList li.current{
+    background:rgba(255,210,63,0.18);
+    border-radius:8px;
+  }
+  #historyList .rankNum{ opacity:0.6; width:28px; }
+
+  #endButtons{ display:flex; gap:14px; flex-wrap:wrap; justify-content:center; }
+  #endButtons button{ font-size:17px; padding:12px 26px; }
+  #shareBtn{
+    background:linear-gradient(180deg,#9be7ff,#4fb6e0);
+    color:#06303f;
+    box-shadow:0 6px 0 #2f7d9c, 0 10px 18px rgba(0,0,0,0.35);
+  }
+  #shareBtn:active{ box-shadow:0 2px 0 #2f7d9c; }
+  #shareNote{
+    margin-top:12px; font-size:13px; opacity:0.85; min-height:18px;
+  }
+
+  .hit-pop{
+    position:absolute; pointer-events:none; z-index:60;
+    font-weight:800; font-size:30px; color:#fff;
+    font-family:"Hiragino Sans","Yu Gothic",sans-serif;
+    text-shadow:
+      0 1px 3px rgba(0,0,0,0.35),
+      0 0 8px rgba(0,0,0,0.2);
+    letter-spacing:0.5px;
+    animation: floatUp 1.3s cubic-bezier(.2,1.7,.4,1) forwards;
+    white-space:nowrap;
+  }
+  @keyframes floatUp{
+    0%{ opacity:0; transform:translate(-50%,-50%) scale(0.4); }
+    15%{ opacity:1; transform:translate(-50%,-50%) scale(1.25); }
+    30%{ opacity:1; transform:translate(-50%,-50%) scale(1); }
+    65%{ opacity:1; transform:translate(-50%,-50%) scale(1); }
+    100%{ opacity:0; transform:translate(-50%,-50%) scale(1); }
+  }
+
+  .hit-pop.big{
+    font-size:40px;
+    text-shadow:
+      0 1px 4px rgba(0,0,0,0.4),
+      0 0 16px rgba(255,210,63,0.6);
+  }
+    position:absolute; width:30px; height:30px;
+    border:3px solid rgba(255,255,255,0.85);
+    border-radius:50%;
+    transform:translate(-50%,-50%) scale(0.4);
+    pointer-events:none; z-index:55;
+    animation: ringOut 0.28s ease-out forwards;
+  }
+  @keyframes ringOut{
+    0%{ opacity:1; transform:translate(-50%,-50%) scale(0.4); }
+    100%{ opacity:0; transform:translate(-50%,-50%) scale(2.4); }
+  }
+
+  #timeBarWrap{
+    position:absolute; top:0; left:0; height:6px; width:100%;
+    background:rgba(255,255,255,0.25); z-index:41;
+  }
+  #timeBar{
+    height:100%; width:100%;
+    background:linear-gradient(90deg,#7CFC00,var(--accent),#ff5b5b);
+    transition: width 0.2s linear;
+  }
+
+  #soundToggle{
+    position:absolute; bottom:16px; right:16px;
+    z-index:60; pointer-events:auto; cursor:pointer;
+    background:var(--ui-bg); color:#fff; border:none;
+    border-radius:12px; padding:8px 14px; font-size:14px;
+    box-shadow:0 2px 6px rgba(0,0,0,0.3);
+  }
+
+  #devPanel{
+    position:absolute; inset:0;
+    background:rgba(5,8,14,0.78);
+    display:none;
+    align-items:center; justify-content:center;
+    z-index:200;
+    cursor:default;
+  }
+  #devPanel.show{ display:flex; }
+  #devPanelInner{
+    background:#1b2230;
+    border:1px solid rgba(255,255,255,0.15);
+    border-radius:16px;
+    padding:26px 30px;
+    width:300px;
+    color:#fff;
+    box-shadow:0 12px 30px rgba(0,0,0,0.5);
+  }
+  #devPanelInner h3{
+    margin:0 0 18px; font-size:18px; letter-spacing:1px;
+  }
+  .devRow{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:14px; font-size:14px;
+  }
+  .devToggleBtn{
+    background:rgba(255,255,255,0.12);
+    color:#fff; border:1px solid rgba(255,255,255,0.3);
+    border-radius:20px; padding:6px 16px; font-size:13px;
+    cursor:pointer; font-weight:bold;
+  }
+  .devToggleBtn.on{
+    background:linear-gradient(180deg,#ffe184,#ffb13f);
+    color:#3a2400; border-color:transparent;
+  }
+  .devActionBtn{
+    width:100%;
+    background:rgba(255,90,90,0.18);
+    color:#ffb3b3; border:1px solid rgba(255,120,120,0.4);
+    border-radius:10px; padding:10px 14px; font-size:13px;
+    cursor:pointer; font-weight:bold;
+  }
+  #devNote{
+    min-height:18px; font-size:12px; color:#9be7ff; margin-bottom:8px; text-align:center;
+  }
+  .devCloseBtn{
+    width:100%; margin-top:6px;
+    background:rgba(255,255,255,0.08);
+    color:#fff; border:1px solid rgba(255,255,255,0.25);
+    border-radius:10px; padding:9px 14px; font-size:13px;
+    cursor:pointer;
+  }
+
+  #countdown{
+    position:absolute; inset:0;
+    display:none;
+    align-items:center; justify-content:center;
+    background:rgba(10,15,25,0.45);
+    z-index:90;
+    cursor:default;
+  }
+  #countdownNum{
+    font-size:160px;
+    font-weight:bold;
+    color:#fff;
+    text-shadow:0 0 30px rgba(255,210,63,0.8), 0 4px 10px rgba(0,0,0,0.4);
+    animation: countPop 0.55s ease-out;
+  }
+  @keyframes countPop{
+    0%{ transform:scale(0.4); opacity:0; }
+    40%{ transform:scale(1.15); opacity:1; }
+    100%{ transform:scale(1); opacity:1; }
+  }
+  @media (max-width: 480px){
+    #crosshair{ width:54px; height:54px; margin-left:-27px; margin-top:-27px; }
+    .panel{ font-size:14px; padding:8px 12px; border-radius:10px; }
+    .panel b{ font-size:18px; }
+    #startScreen h1{ font-size:30px; }
+    #startScreen p{ font-size:14px; }
+    #countdownNum{ font-size:100px; }
+    #endScreen h2{ font-size:26px; }
+    #finalScore{ font-size:60px; }
+    #titleBadge{ font-size:15px; padding:10px 28px; }
+    #historyBox{ min-width:0; width:78vw; max-width:320px; padding:10px 14px 12px; }
+    #endButtons button{ font-size:15px; padding:11px 20px; }
+    button{ font-size:16px; padding:12px 28px; }
+    .hit-pop{ font-size:22px; }
+    .hit-pop.big{ font-size:30px; }
+    #soundToggle{ font-size:12px; padding:6px 10px; }
+  }
+  @media (max-height: 640px){
+    #countdownNum{ font-size:90px; }
+    #finalScore{ font-size:54px; }
+    #startScreen h1{ font-size:26px; }
+  }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <div id="timeBarWrap"><div id="timeBar"></div></div>
+
+  <div id="hud">
+    <div class="panel">SCORE: <b id="score">0</b></div>
+    <div class="panel">TIME: <b id="time">30</b></div>
+  </div>
+
+  <div id="combo">COMBO!</div>
+  <div id="timeUpBanner">TIME UP!</div>
+
+  <button id="soundToggle">🔊 サウンド ON</button>
+
+  <div id="devPanel">
+    <div id="devPanelInner">
+      <h3>🛠 開発者パネル</h3>
+      <div class="devRow">
+        <label>得点2倍モード</label>
+        <button id="devMultiplierBtn" class="devToggleBtn">OFF</button>
+      </div>
+      <div class="devRow">
+        <button id="devResetBtn" class="devActionBtn">ハイスコア履歴をリセット</button>
+      </div>
+      <div id="devNote"></div>
+      <button id="devCloseBtn" class="devCloseBtn">閉じる (F9)</button>
+    </div>
+  </div>
+
+  <div id="crosshair">
+    <svg viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="34" fill="none" stroke="#ff2b2b" stroke-width="6" opacity="0.95"/>
+      <circle cx="50" cy="50" r="34" fill="none" stroke="#c40000" stroke-width="3" opacity="0.95"/>
+      <line x1="50" y1="0" x2="50" y2="28" stroke="#fff" stroke-width="6"/>
+      <line x1="50" y1="0" x2="50" y2="28" stroke="#ff8c3c" stroke-width="2.4"/>
+      <line x1="50" y1="72" x2="50" y2="100" stroke="#fff" stroke-width="6"/>
+      <line x1="50" y1="72" x2="50" y2="100" stroke="#ff8c3c" stroke-width="2.4"/>
+      <line x1="0" y1="50" x2="28" y2="50" stroke="#fff" stroke-width="6"/>
+      <line x1="0" y1="50" x2="28" y2="50" stroke="#ff8c3c" stroke-width="2.4"/>
+      <line x1="72" y1="50" x2="100" y2="50" stroke="#fff" stroke-width="6"/>
+      <line x1="72" y1="50" x2="100" y2="50" stroke="#ff8c3c" stroke-width="2.4"/>
+      <circle cx="50" cy="50" r="4" fill="#ff6a1a"/>
+    </svg>
+  </div>
+
+  <div id="countdown"><span id="countdownNum">3</span></div>
+
+  <div id="startScreen">
+    <h1>🎯 ピースフル・レンジ</h1>
+    <p>マウスで狙いを定めてクリック！<br>的を撃って高得点を狙おう。金の的はボーナス、はずすとコンボが途切れるよ。<br>制限時間は30秒。</p>
+    <button id="startBtn">スタート</button>
+  </div>
+
+  <div id="endScreen" style="display:none;">
+    <h2>SCORE</h2>
+    <div id="finalScoreWrap">
+      <span class="spark s1">✦</span>
+      <span class="spark s2">✦</span>
+      <span class="spark s3">✦</span>
+      <span class="spark s4">✦</span>
+      <div id="finalScore">0</div>
+    </div>
+    <div id="titleBadge">ひよっこシューター</div>
+    <div id="historyBox">
+      <div id="historyTitle">🏆 ハイスコア履歴</div>
+      <ol id="historyList"></ol>
+    </div>
+    <div id="endButtons">
+      <button id="retryBtn">もう一度プレイ</button>
+      <button id="shareBtn">📤 スコアを共有</button>
+    </div>
+    <div id="shareNote"></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const stage = document.getElementById('stage');
+  const crosshair = document.getElementById('crosshair');
+  const scoreEl = document.getElementById('score');
+  const timeEl = document.getElementById('time');
+  const timeBar = document.getElementById('timeBar');
+  const startScreen = document.getElementById('startScreen');
+  const endScreen = document.getElementById('endScreen');
+  const startBtn = document.getElementById('startBtn');
+  const retryBtn = document.getElementById('retryBtn');
+  const finalScoreEl = document.getElementById('finalScore');
+  const titleBadge = document.getElementById('titleBadge');
+  const comboEl = document.getElementById('combo');
+  const timeUpBanner = document.getElementById('timeUpBanner');
+  const soundToggle = document.getElementById('soundToggle');
+  const devPanel = document.getElementById('devPanel');
+  const devMultiplierBtn = document.getElementById('devMultiplierBtn');
+  const devResetBtn = document.getElementById('devResetBtn');
+  const devCloseBtn = document.getElementById('devCloseBtn');
+  const devNote = document.getElementById('devNote');
+  const historyList = document.getElementById('historyList');
+  const shareBtn = document.getElementById('shareBtn');
+  const shareNote = document.getElementById('shareNote');
+  const countdownEl = document.getElementById('countdown');
+  const countdownNum = document.getElementById('countdownNum');
+
+  const GAME_TIME = 30;
+  let score = 0;
+  let timeLeft = GAME_TIME;
+  let combo = 0;
+  let playing = false;
+  let timerInt = null;
+  let spawnTimeout = null;
+  let activeTargets = [];
+  let soundOn = true;
+  let scoreMultiplier = 1; // 開発者モードの「得点2倍」用
+
+  // ---------- マウス追従 ----------
+  let mx = window.innerWidth/2, my = window.innerHeight/2;
+  stage.addEventListener('mousemove', (e)=>{
+    mx = e.clientX; my = e.clientY;
+    crosshair.style.left = mx + 'px';
+    crosshair.style.top = my + 'px';
+  });
+
+  // ---------- タッチ追従(スマホ対応) ----------
+  function updateCrosshairFromTouch(touch){
+    mx = touch.clientX; my = touch.clientY;
+    crosshair.style.left = mx + 'px';
+    crosshair.style.top = my + 'px';
+  }
+  stage.addEventListener('touchstart', (e)=>{
+    if(e.touches.length){
+      updateCrosshairFromTouch(e.touches[0]);
+      crosshair.classList.add('fire');
+      if(playing) sfxShoot();
+    }
+  }, {passive:true});
+  stage.addEventListener('touchmove', (e)=>{
+    if(e.touches.length) updateCrosshairFromTouch(e.touches[0]);
+  }, {passive:true});
+  stage.addEventListener('touchend', ()=> crosshair.classList.remove('fire'), {passive:true});
+
+  // ---------- 雲 ----------
+  function spawnClouds(){
+    for(let i=0;i<5;i++){
+      const c = document.createElement('div');
+      c.className='cloud';
+      const top = 20 + Math.random()*150;
+      const left = Math.random()*window.innerWidth;
+      const scale = 0.6 + Math.random()*0.8;
+      c.style.top = top+'px';
+      c.style.left = left+'px';
+      c.style.transform = `scale(${scale})`;
+      c.style.animation = `driftCloud ${40+Math.random()*30}s linear infinite`;
+      c.style.animationDelay = (-Math.random()*40)+'s';
+      stage.appendChild(c);
+    }
+  }
+  const styleSheet = document.createElement('style');
+  styleSheet.textContent = `@keyframes driftCloud{ from{ transform:translateX(-150px) scale(var(--s,1)); } to{ transform:translateX(${window.innerWidth+150}px) scale(var(--s,1)); } }`;
+  document.head.appendChild(styleSheet);
+
+  // ---------- サウンド (Web Audio API、外部音源なし) ----------
+  let actx = null;
+  function ensureAudio(){
+    if(!actx){
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+  }
+  function beep({freq=440, dur=0.12, type='sine', vol=0.25, slideTo=null, delay=0}){
+    if(!soundOn) return;
+    ensureAudio();
+    const t0 = actx.currentTime + delay;
+    const osc = actx.createOscillator();
+    const gain = actx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    if(slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0+dur);
+    gain.gain.setValueAtTime(vol, t0);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0+dur);
+    osc.connect(gain).connect(actx.destination);
+    osc.start(t0);
+    osc.stop(t0+dur+0.02);
+  }
+  function sfxShoot(){
+    beep({freq:900, slideTo:120, dur:0.09, type:'square', vol:0.18});
+  }
+  // バシッとした打撃のアタック感を出すためのノイズバースト
+  function noiseBurst({dur=0.045, vol=0.35, delay=0, filterFreq=2200, filterType='highpass', q=0.7}){
+    if(!soundOn) return;
+    ensureAudio();
+    const bufferSize = Math.max(1, Math.floor(actx.sampleRate * dur));
+    const buffer = actx.createBuffer(1, bufferSize, actx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for(let i=0;i<bufferSize;i++){
+      data[i] = (Math.random()*2 - 1) * (1 - i/bufferSize); // 末尾にかけて減衰
+    }
+    const noise = actx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = actx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.value = filterFreq;
+    filter.Q.value = q;
+    const gain = actx.createGain();
+    const t0 = actx.currentTime + delay;
+    gain.gain.setValueAtTime(vol, t0);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    noise.connect(filter).connect(gain).connect(actx.destination);
+    noise.start(t0);
+    noise.stop(t0 + dur + 0.01);
+  }
+  // 倍音(基音+2倍音+3倍音)を重ねて、パチンコ/FPSのような小気味いい音を作る
+  function beepHarmonic({fund=800, dur=0.1, vol=0.3, type='triangle', delay=0, harmonics=[1,2,3]}){
+    harmonics.forEach((h,i)=>{
+      beep({
+        freq: fund*h,
+        dur: dur * (1 - i*0.18),
+        type,
+        vol: vol * (1/(i+1.4)),
+        delay
+      });
+    });
+  }
+  function sfxHit(big, comboCount){
+    const isHot = (comboCount||0) >= 5; // 5コンボ以上でわずかに音を変化させる
+    const fund = big ? 980 : (isHot ? 800 : 760);
+    // 「バシッ」というアタック(ノイズバースト)。ホット時は少しだけ硬めの音に
+    noiseBurst({ dur: big?0.06:0.05, vol: big?0.4:0.34, filterFreq: big ? 2600 : (isHot ? 2300 : 2000) });
+    // 芯となる短い低音タッチ
+    beep({freq:150, slideTo:75, dur:0.06, type:'sine', vol:0.22});
+    // 倍音スタックで「カチッ」「チーン」とした小気味いい音に。ホット時はやや明るいtriangle/sawtoothのミックスに
+    beepHarmonic({fund, dur: isHot && !big ? 0.085 : 0.1, vol: isHot && !big ? 0.34 : 0.32, type: isHot && !big ? 'sawtooth' : 'triangle'});
+    if(big){
+      // ゴールドヒット時は「ドミソ」の和音を0.15秒で鳴らす
+      const C5 = 523.25, E5 = 659.25, G5 = 783.99;
+      beep({freq:C5, dur:0.07, type:'triangle', vol:0.22, delay:0});
+      beep({freq:E5, dur:0.07, type:'triangle', vol:0.22, delay:0.05});
+      beep({freq:G5, dur:0.07, type:'triangle', vol:0.24, delay:0.1});
+    }
+  }
+  function sfxMiss(){
+    beep({freq:180, slideTo:90, dur:0.18, type:'sawtooth', vol:0.15});
+  }
+  // コンボ音: 周波数を線形に増やすと耳には変化が分かりにくいので、
+  // 音階(半音)を一段ずつ上げていく方式にしてはっきり「上がっていく」感を出す
+  const COMBO_SCALE_SEMITONES = [0,2,4,5,7,9,11,12,14,16,17,19,21,23,24,26];
+  function sfxCombo(n){
+    const idx = Math.min(Math.max(n-2,0), COMBO_SCALE_SEMITONES.length-1);
+    const semitone = COMBO_SCALE_SEMITONES[idx];
+    const freq = 523.25 * Math.pow(2, semitone/12); // C5を基準に音階を上げる
+    beep({freq, dur:0.14, type:'triangle', vol:0.26});
+    beep({freq:freq*2, dur:0.09, type:'sine', vol:0.14, delay:0.015}); // オクターブ上の輝きを添える
+  }
+  function sfxStart(){
+    [440,660,880].forEach((f,i)=>beep({freq:f, dur:0.15, type:'sine', vol:0.2, delay:i*0.09}));
+  }
+  function sfxCount(n){
+    if(n>0) beep({freq:520, dur:0.14, type:'sine', vol:0.22});
+    else beep({freq:880, slideTo:1100, dur:0.3, type:'triangle', vol:0.28});
+  }
+
+
+  soundToggle.addEventListener('click', ()=>{
+    soundOn = !soundOn;
+    soundToggle.textContent = soundOn ? '🔊 サウンド ON' : '🔈 サウンド OFF';
+    if(soundOn) ensureAudio();
+  });
+
+  // ---------- マズルフラッシュ風リング ----------
+  function spawnRing(x,y){
+    const r = document.createElement('div');
+    r.className='muzzle-ring';
+    r.style.left=x+'px'; r.style.top=y+'px';
+    stage.appendChild(r);
+    setTimeout(()=>r.remove(), 320);
+  }
+
+  // ---------- ヒットポップテキスト ----------
+  function spawnPop(x,y,text,color,big){
+    const p = document.createElement('div');
+    p.className='hit-pop' + (big ? ' big' : '');
+    p.textContent = text;
+    p.style.left=x+'px'; p.style.top=y+'px';
+    p.style.color = color || '#fff';
+    stage.appendChild(p);
+    setTimeout(()=>p.remove(), 1350);
+  }
+
+  // ---------- コンボ表示 ----------
+  function showCombo(n){
+    if(n<2) return;
+    comboEl.textContent = n + ' COMBO!';
+    comboEl.classList.remove('pop','bounce','big');
+    void comboEl.offsetWidth;
+    comboEl.classList.add('pop');
+    if(n > 5) comboEl.classList.add('bounce');
+    if(n > 10) comboEl.classList.add('big');
+    sfxCombo(n);
+  }
+  function hideCombo(){
+    comboEl.classList.remove('pop','bounce','big');
+  }
+
+  // ---------- ターゲット生成 ----------
+  function randRange(a,b){ return a + Math.random()*(b-a); }
+
+  function spawnTarget(){
+    if(!playing) return;
+    const el = document.createElement('div');
+    el.className = 'target';
+
+    // コンボに応じて難易度(的のサイズ)を変化させる
+    // コンボ0〜: 大きく・長く表示・低得点 → コンボが伸びるほど小さく・短時間・高得点
+    const stage_ = Math.min(combo, 14); // 0〜14段階
+    const sizeMax = lerp(95, 40, stage_/14);
+    const sizeMin = lerp(75, 28, stage_/14);
+    const lifeMax = lerp(2600, 1300, stage_/14);
+    const lifeMin = lerp(1900, 950, stage_/14);
+
+    const size = randRange(sizeMin, sizeMax);
+    const tier = sizeTier(size); // 'red' | 'cyan' | 'gold'
+
+    el.style.width = size+'px';
+    el.style.height = size+'px';
+    applyTierClass(el, tier);
+
+    const margin = size/2 + 10;
+    const x = randRange(margin, window.innerWidth - margin);
+    const y = randRange(120, window.innerHeight - margin - 20);
+    el.style.left = x+'px';
+    el.style.top = y+'px';
+
+    stage.appendChild(el);
+    requestAnimationFrame(()=> el.classList.add('show'));
+
+    const lifeTime = tier==='gold' ? randRange(lifeMin*0.85, lifeMax*0.85) : randRange(lifeMin, lifeMax);
+    const killTimer = setTimeout(()=>{
+      removeTarget(el, false);
+    }, lifeTime);
+
+    el.addEventListener('click', (e)=>{
+      e.stopPropagation();
+      clearTimeout(killTimer);
+      hitTarget(el, tier);
+    });
+
+    activeTargets.push(el);
+
+    // 次のスポーンをスケジュール(コンボが伸びるほど少しテンポアップ)
+    const nextDelay = randRange(lerp(500,300,stage_/14), lerp(820,550,stage_/14));
+    spawnTimeout = setTimeout(spawnTarget, nextDelay);
+  }
+
+  function lerp(a,b,t){ t = Math.max(0,Math.min(1,t)); return a + (b-a)*t; }
+
+  // 的は赤(低得点)・水色(中得点)・ゴールド(高得点・★)の3種類に統一
+  const SIZE_SMALL_MAX = 45;   // これ以下 → ゴールド(最高難度・最高得点)
+  const SIZE_MEDIUM_MAX = 65;  // これ以下 → 水色(中間)
+  function sizeTier(size){
+    if(size <= SIZE_SMALL_MAX) return 'gold';
+    if(size <= SIZE_MEDIUM_MAX) return 'cyan';
+    return 'red';
+  }
+  function applyTierClass(el, tier){
+    if(tier === 'gold') el.classList.add('gold','bonus');
+    else if(tier === 'cyan') el.classList.add('size-medium');
+    // red はデフォルトなのでクラス不要
+  }
+  const TIER_BASE_SCORE = { red:35, cyan:70, gold:130 };
+
+  // ---------- 終盤救済: 残り時間が少なくなったら、コンボに関係なく小さい的(ゴールド)も同時に出す ----------
+  // さらに低頻度で、コンボが途切れていても水色の的を混ぜて出す(完全に詰むのを防ぐ)
+  let urgencyTimeout = null;
+  function scheduleUrgencyTarget(){
+    if(!playing) return;
+    const urgency = 1 - Math.min(Math.max(timeLeft,0), GAME_TIME) / GAME_TIME; // 0(序盤)→1(終盤)
+    // 残り時間が約45%を切った頃から、徐々に頻度が上がる
+    const active = urgency > 0.45;
+    if(active){
+      const intensity = (urgency - 0.45) / 0.55; // 0〜1
+      spawnUrgentTarget('gold');
+      // 水色は控えめな確率(最大でも約20%)で混ぜる
+      if(Math.random() < intensity * 0.2){
+        spawnUrgentTarget('cyan');
+      }
+      // 後半は動く的も低めの頻度で混ぜる(速いほど高得点)
+      if(Math.random() < 0.15 + intensity * 0.25){
+        spawnMovingTarget();
+      }
+      const nextDelay = lerp(1400, 550, intensity); // 終盤ほど頻繁に
+      urgencyTimeout = setTimeout(scheduleUrgencyTarget, nextDelay);
+    }else{
+      urgencyTimeout = setTimeout(scheduleUrgencyTarget, 500);
+    }
+  }
+
+  function spawnUrgentTarget(tier){
+    if(!playing) return;
+    const el = document.createElement('div');
+    el.className = 'target urgent';
+
+    // ゴールド枠は最小サイズ帯、水色枠は中サイズ帯からサイズを決める
+    const size = tier === 'cyan' ? randRange(SIZE_SMALL_MAX+1, SIZE_MEDIUM_MAX) : randRange(30, 42);
+    el.style.width = size+'px';
+    el.style.height = size+'px';
+    applyTierClass(el, tier);
+
+    const margin = size/2 + 10;
+    const x = randRange(margin, window.innerWidth - margin);
+    const y = randRange(120, window.innerHeight - margin - 20);
+    el.style.left = x+'px';
+    el.style.top = y+'px';
+
+    stage.appendChild(el);
+    requestAnimationFrame(()=> el.classList.add('show'));
+
+    const lifeTime = tier === 'cyan' ? randRange(1300, 1800) : randRange(1050, 1500);
+    const killTimer = setTimeout(()=>{
+      removeTarget(el, false);
+    }, lifeTime);
+
+    el.addEventListener('click', (e)=>{
+      e.stopPropagation();
+      clearTimeout(killTimer);
+      hitTarget(el, tier);
+    });
+
+    activeTargets.push(el);
+  }
+
+  // ---------- 動く的(後半に出現、速いほど得点が高い) ----------
+  function clamp(v,min,max){ return Math.max(min, Math.min(max, v)); }
+
+  function spawnMovingTarget(){
+    if(!playing) return;
+    const el = document.createElement('div');
+    el.className = 'target moving';
+
+    const size = randRange(42, 72);
+    const tier = sizeTier(size);
+    el.style.width = size+'px';
+    el.style.height = size+'px';
+    applyTierClass(el, tier);
+
+    const margin = size/2 + 10;
+    const startX = randRange(margin, window.innerWidth - margin);
+    const startY = randRange(140, window.innerHeight - margin - 20);
+
+    // 空(画面上側)に出現する的は、うさぎが跳ねるような動きにする
+    const skyBoundary = window.innerHeight * 0.55;
+    const isSky = startY < skyBoundary;
+    if(isSky) el.classList.add('rabbit');
+
+    let endX, endY, duration, speedPxPerSec;
+    let hopCount = 0, hopHeight = 0;
+
+    if(isSky){
+      // 左右方向にしっかり距離を取りつつ、大きくホップしながらゆっくり進む
+      // 画面端に近い場合は、端と反対方向に進むようにして移動量を確保する
+      const dir = startX < window.innerWidth/2 ? 1 : -1;
+      const travelDist = randRange(380, 700);
+      endX = clamp(startX + dir*travelDist, margin, window.innerWidth - margin);
+      endY = clamp(startY + randRange(-20,20), 140, skyBoundary - margin/2);
+      duration = randRange(2.6, 3.8); // さらにゆっくり移動
+      hopCount = Math.round(randRange(2,4));
+      hopHeight = randRange(90, 130); // 跳ねをさらに大きく
+      speedPxPerSec = Math.abs(endX-startX) / duration;
+    }else{
+      const angle = Math.random() * Math.PI * 2;
+      const travelDist = randRange(220, 480);
+      endX = clamp(startX + Math.cos(angle)*travelDist, margin, window.innerWidth - margin);
+      endY = clamp(startY + Math.sin(angle)*travelDist, 140, window.innerHeight - margin - 20);
+      duration = randRange(0.9, 1.7); // 秒。短いほど速い
+      speedPxPerSec = Math.hypot(endX-startX, endY-startY) / duration;
+    }
+
+    el.style.left = startX+'px';
+    el.style.top = startY+'px';
+
+    stage.appendChild(el);
+    requestAnimationFrame(()=> el.classList.add('show'));
+
+    let removed = false;
+    let rafId = null;
+    const startTime = performance.now();
+
+    function step(now){
+      if(removed) return;
+      const t = Math.min(1, (now - startTime) / (duration*1000));
+
+      if(isSky){
+        // 1ホップの中で「跳んでいる時間」と「着地して止まっている時間」を分ける
+        const restFraction = 0.32; // ホップ周期のうち静止する割合
+        const activeFraction = 1 - restFraction;
+        const period = 1 / hopCount;
+        const hopIndex = Math.min(hopCount-1, Math.floor(t / period));
+        const localP = (t - hopIndex*period) / period; // 0〜1(このホップ内の位置)
+        const localActive = Math.min(localP, activeFraction) / activeFraction; // 0〜1、跳んでいる間だけ進む
+
+        // 距離の進行度(レスト中は進まない)
+        const te = (hopIndex + localActive) / hopCount;
+        const baseX = startX + (endX-startX)*te;
+        const baseY = startY + (endY-startY)*te;
+
+        // レスト中(着地中)は高さ0・通常サイズで静止
+        const isResting = localP >= activeFraction;
+        const bounce = isResting ? 0 : Math.sin(localActive * Math.PI) * hopHeight;
+        const squash = isResting ? 1 : 1 - Math.min(0.22, (1 - Math.abs(Math.cos(localActive*Math.PI))) * 0.22);
+
+        el.style.left = baseX + 'px';
+        el.style.top = (baseY - bounce) + 'px';
+        el.style.transform = `translate(-50%,-50%) scaleX(${2-squash}) scaleY(${squash})`;
+      }else{
+        const baseX = startX + (endX-startX)*t;
+        const baseY = startY + (endY-startY)*t;
+        el.style.left = baseX + 'px';
+        el.style.top = baseY + 'px';
+      }
+
+      if(t < 1 && playing){
+        rafId = requestAnimationFrame(step);
+      }else if(!removed){
+        removed = true;
+        removeTarget(el, false);
+      }
+    }
+    rafId = requestAnimationFrame(step);
+
+    el.addEventListener('click', (e)=>{
+      e.stopPropagation();
+      if(removed) return;
+      removed = true;
+      cancelAnimationFrame(rafId);
+      hitMovingTarget(el, tier, speedPxPerSec);
+    });
+
+    activeTargets.push(el);
+  }
+
+  function hitMovingTarget(el, tier, speedPxPerSec){
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width/2;
+    const cy = rect.top + rect.height/2;
+
+    const base = TIER_BASE_SCORE[tier] || 35;
+    combo += 1;
+    const comboMult = 1 + Math.min(combo-1,10)*0.12;
+    // 速度ボーナス: だいたい150〜600px/秒の範囲で1.0〜1.9倍程度
+    const speedMult = 1 + clamp(speedPxPerSec/450, 0, 1.4);
+    const gained = Math.max(20, Math.round(base * comboMult * speedMult * scoreMultiplier));
+    score += gained;
+
+    const popColor = tier==='gold' ? '#ffd23f' : (tier==='cyan' ? '#7fe3ff' : '#fff');
+
+    scoreEl.textContent = score;
+    spawnRing(cx,cy);
+    spawnPop(cx,cy, '+'+gained, popColor, gained >= 120);
+    sfxHit(tier==='gold', combo);
+    showCombo(combo);
+
+    el.style.transition = 'transform 0.15s ease-out, opacity 0.2s';
+    el.style.transform = 'translate(-50%,-50%) scale(1.4)';
+    el.style.opacity = '0';
+    setTimeout(()=> el.remove(), 200);
+    activeTargets = activeTargets.filter(t=>t!==el);
+  }
+
+  function removeTarget(el, wasHit){
+    if(!el.parentNode) return;
+    el.classList.remove('show');
+    setTimeout(()=> el.remove(), 200);
+    activeTargets = activeTargets.filter(t=>t!==el);
+  }
+
+  function hitTarget(el, tier){
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width/2;
+    const cy = rect.top + rect.height/2;
+
+    const base = TIER_BASE_SCORE[tier] || 35;
+    combo += 1;
+    const comboMult = 1 + Math.min(combo-1,10)*0.12;
+    const gained = Math.max(10, Math.round(base * comboMult * scoreMultiplier));
+    score += gained;
+
+    const popColor = tier==='gold' ? '#ffd23f' : (tier==='cyan' ? '#7fe3ff' : '#fff');
+
+    scoreEl.textContent = score;
+    spawnRing(cx,cy);
+    spawnPop(cx,cy, '+'+gained, popColor, gained >= 120);
+    sfxHit(tier==='gold', combo);
+    showCombo(combo);
+
+    // ヒットアニメ
+    el.style.transition = 'transform 0.15s ease-out, opacity 0.2s';
+    el.style.transform = 'translate(-50%,-50%) scale(1.4)';
+    el.style.opacity = '0';
+    setTimeout(()=> el.remove(), 200);
+    activeTargets = activeTargets.filter(t=>t!==el);
+  }
+
+  // ---------- クリック(ハズレ含む)処理 ----------
+  stage.addEventListener('mousedown', (e)=>{
+    if(!playing) return;
+    crosshair.classList.add('fire');
+    sfxShoot();
+  });
+  stage.addEventListener('mouseup', ()=> crosshair.classList.remove('fire'));
+
+  stage.addEventListener('click', (e)=>{
+    if(!playing) return;
+    // ターゲット自体のclickはstopPropagationしているので、ここに来るのはハズレのみ
+    combo = 0;
+    hideCombo();
+    spawnRing(e.clientX, e.clientY);
+    sfxMiss();
+  });
+
+  // ---------- タイマー ----------
+  function showTimeUpBanner(){
+    timeUpBanner.classList.remove('show');
+    void timeUpBanner.offsetWidth;
+    timeUpBanner.classList.add('show');
+  }
+  function sfxTick(stage){
+    // stage: 'far'(残り10〜6秒) / 'near'(残り5〜2秒) / 'final'(残り1秒, ホイッスル風)
+    if(stage === 'final'){
+      // 笛のように「ピーーッ」と伸ばす音
+      beep({freq:1300, slideTo:1500, dur:0.55, type:'sine', vol:0.26});
+      beep({freq:1300*2, dur:0.4, type:'sine', vol:0.08, delay:0.02});
+    }else if(stage === 'near'){
+      beep({freq:880, dur:0.09, type:'square', vol:0.22});
+    }else{
+      beep({freq:660, dur:0.08, type:'square', vol:0.2});
+    }
+  }
+  function tick(){
+    timeLeft -= 1;
+    if(timeLeft <= 0){
+      timeLeft = 0;
+      timeEl.textContent = timeLeft;
+      timeBar.style.width = '0%';
+      sfxTick('final');
+      showTimeUpBanner();
+      endGame();
+      return;
+    }
+    timeEl.textContent = timeLeft;
+    timeBar.style.width = (timeLeft/GAME_TIME*100)+'%';
+    if(timeLeft <= 5){
+      sfxTick('near');
+    }else if(timeLeft <= 10){
+      sfxTick('far');
+    }
+  }
+
+  // ---------- 開始・終了 ----------
+  function beginCountdownThenStart(){
+    ensureAudio();
+    startScreen.style.display = 'none';
+    endScreen.style.display = 'none';
+    countdownEl.style.display = 'flex';
+
+    const steps = ['3','2','1','GO!'];
+    let i = 0;
+
+    function showStep(){
+      countdownNum.textContent = steps[i];
+      countdownNum.style.animation = 'none';
+      void countdownNum.offsetWidth;
+      countdownNum.style.animation = 'countPop 0.55s ease-out';
+      sfxCount(steps[i]==='GO!' ? 0 : Number(steps[i]));
+      i++;
+      if(i < steps.length){
+        setTimeout(showStep, 650);
+      }else{
+        setTimeout(()=>{
+          countdownEl.style.display = 'none';
+          startGame();
+        }, 500);
+      }
+    }
+    showStep();
+  }
+
+  function startGame(){
+    ensureAudio();
+    score = 0; timeLeft = GAME_TIME; combo = 0;
+    scoreEl.textContent = score;
+    timeEl.textContent = timeLeft;
+    timeBar.style.width = '100%';
+    startScreen.style.display = 'none';
+    endScreen.style.display = 'none';
+    playing = true;
+    sfxStart();
+    clearInterval(timerInt);
+    timerInt = setInterval(tick, 1000);
+    clearTimeout(spawnTimeout);
+    spawnTarget();
+    clearTimeout(urgencyTimeout);
+    scheduleUrgencyTarget();
+  }
+
+  function endGame(){
+    playing = false;
+    clearInterval(timerInt);
+    clearTimeout(spawnTimeout);
+    clearTimeout(urgencyTimeout);
+    activeTargets.forEach(t=>t.remove());
+    activeTargets = [];
+    finalScoreEl.textContent = score;
+
+    const title = getTitleFor(score);
+    titleBadge.textContent = title.name;
+    titleBadge.className = 'tier-' + title.tier;
+
+    const history = saveScoreToHistory(score);
+    renderHistory(history, score);
+    shareNote.textContent = '';
+
+    setTimeout(()=>{ endScreen.style.display='flex'; }, 1800);
+  }
+
+  const HISTORY_KEY = 'peaceful_range_highscores';
+  const HISTORY_MAX = 5;
+
+  function getTitleFor(s){
+    if(s > 7000) return { name:'ゴールドシューター', tier:'gold' };
+    if(s > 5000) return { name:'プロのシューター', tier:'pro' };
+    if(s >= 3000) return { name:'すごうでシューター', tier:'skilled' };
+    return { name:'ひよっこシューター', tier:'egg' };
+  }
+
+  function loadHistory(){
+    try{
+      const raw = localStorage.getItem(HISTORY_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    }catch(e){ return []; }
+  }
+
+  function saveScoreToHistory(newScore){
+    const arr = loadHistory();
+    arr.push({score:newScore, ts:Date.now()});
+    arr.sort((a,b)=> b.score - a.score);
+    const trimmed = arr.slice(0, HISTORY_MAX);
+    try{ localStorage.setItem(HISTORY_KEY, JSON.stringify(trimmed)); }catch(e){}
+    return trimmed;
+  }
+
+  function renderHistory(history, currentScore){
+    historyList.innerHTML = '';
+    if(history.length === 0){
+      const li = document.createElement('li');
+      li.textContent = 'まだ記録がありません';
+      historyList.appendChild(li);
+      return;
+    }
+    history.forEach((h, i)=>{
+      const li = document.createElement('li');
+      if(i===0) li.classList.add('best');
+      // 今回のスコアと一致する最初の行をハイライト(簡易判定)
+      if(h.score === currentScore && !li.dataset.matched && !historyList.dataset.matchedOnce){
+        li.classList.add('current');
+        historyList.dataset.matchedOnce = '1';
+      }
+      const rankSpan = document.createElement('span');
+      rankSpan.className = 'rankNum';
+      rankSpan.textContent = (i+1)+'.';
+      const scoreSpan = document.createElement('span');
+      scoreSpan.textContent = h.score + ' pt';
+      li.appendChild(rankSpan);
+      li.appendChild(scoreSpan);
+      historyList.appendChild(li);
+    });
+    delete historyList.dataset.matchedOnce;
+  }
+
+  function buildShareUrl(s){
+    const url = new URL(window.location.href);
+    url.searchParams.set('score', s);
+    url.hash = '';
+    return url.toString();
+  }
+
+  async function shareScore(){
+    const shareUrl = buildShareUrl(score);
+    const title = getTitleFor(score);
+    const shareText = `🎯 ピースフル・レンジで ${score}pt(${title.name})を獲得！自分のスコアを超えられるかな？`;
+    if(navigator.share){
+      try{
+        await navigator.share({ title:'ピースフル・レンジ', text:shareText, url:shareUrl });
+        shareNote.textContent = '共有しました！';
+        return;
+      }catch(e){ /* キャンセル等は下のコピー処理にフォールバックしない */ return; }
+    }
+    try{
+      await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
+      shareNote.textContent = 'スコアとURLをコピーしました📋';
+    }catch(e){
+      shareNote.textContent = shareUrl;
+    }
+  }
+
+  startBtn.addEventListener('click', beginCountdownThenStart);
+  retryBtn.addEventListener('click', beginCountdownThenStart);
+  shareBtn.addEventListener('click', shareScore);
+
+  // 共有URLでアクセスされた場合、スタート画面に挑戦状を表示
+  (function checkSharedScore(){
+    const params = new URLSearchParams(window.location.search);
+    const sharedScore = params.get('score');
+    if(sharedScore && !isNaN(sharedScore)){
+      const challenge = document.createElement('p');
+      challenge.style.color = '#ffd23f';
+      challenge.style.fontWeight = 'bold';
+      challenge.style.marginTop = '-10px';
+      challenge.textContent = `🔥 挑戦状: ${sharedScore}pt を超えられるか！？`;
+      startScreen.insertBefore(challenge, startBtn);
+    }
+  })();
+
+  // ---------- PWA: Service Worker登録(ホーム画面追加・オフライン起動対応) ----------
+  if('serviceWorker' in navigator){
+    window.addEventListener('load', ()=>{
+      navigator.serviceWorker.register('service-worker.js').catch(()=>{
+        // file://で開いている場合などは登録できないが、通常プレイには影響しない
+      });
+    });
+  }
+
+  spawnClouds();
+
+  // ---------- 開発者パネル ----------
+  // F1〜F12のうち、ブラウザの標準機能(更新・全画面・検索・開発者ツール等)に
+  // 割り当てられていない安全なキーとしてF9を使用
+  function openDevPanel(){
+    devPanel.classList.add('show');
+    devNote.textContent = '';
+  }
+  function closeDevPanel(){
+    devPanel.classList.remove('show');
+  }
+  window.addEventListener('keydown', (e)=>{
+    if(e.key === 'F9'){
+      e.preventDefault();
+      if(devPanel.classList.contains('show')) closeDevPanel();
+      else openDevPanel();
+    }
+  });
+  devCloseBtn.addEventListener('click', closeDevPanel);
+  devPanel.addEventListener('click', (e)=>{
+    if(e.target === devPanel) closeDevPanel();
+  });
+
+  devMultiplierBtn.addEventListener('click', ()=>{
+    if(scoreMultiplier === 1){
+      scoreMultiplier = 2;
+      devMultiplierBtn.textContent = 'ON (×2)';
+      devMultiplierBtn.classList.add('on');
+      devNote.textContent = '得点が2倍になります';
+    }else{
+      scoreMultiplier = 1;
+      devMultiplierBtn.textContent = 'OFF';
+      devMultiplierBtn.classList.remove('on');
+      devNote.textContent = '通常の得点に戻しました';
+    }
+  });
+
+  devResetBtn.addEventListener('click', ()=>{
+    try{
+      localStorage.removeItem(HISTORY_KEY);
+      devNote.textContent = 'ハイスコア履歴をリセットしました';
+    }catch(e){
+      devNote.textContent = 'リセットに失敗しました';
+    }
+  });
+})();
+</script>
+
+</body>
+</html>
