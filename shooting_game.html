@@ -275,7 +275,8 @@
       0 4px 10px rgba(0,0,0,0.3);
   }
 
-  #historyBox{
+  #historyBox,
+  #topHistoryBox{
     background:rgba(255,255,255,0.07);
     border:1px solid rgba(255,255,255,0.18);
     border-radius:14px;
@@ -284,24 +285,31 @@
     max-width:320px;
     margin-bottom:22px;
   }
-  #historyTitle{ font-size:15px; opacity:0.85; margin-bottom:8px; letter-spacing:1px; }
-  #historyList{
+  #topHistoryBox{ margin-top:28px; margin-bottom:0; }
+  #historyTitle,
+  #topHistoryTitle{ font-size:15px; opacity:0.85; margin-bottom:8px; letter-spacing:1px; }
+  #historyList,
+  #topHistoryList{
     list-style:none; margin:0; padding:0;
     text-align:left;
     font-size:16px;
   }
-  #historyList li{
+  #historyList li,
+  #topHistoryList li{
     display:flex; justify-content:space-between;
     padding:4px 4px;
     border-bottom:1px solid rgba(255,255,255,0.08);
   }
-  #historyList li:last-child{ border-bottom:none; }
-  #historyList li.best{ color:var(--accent); font-weight:bold; }
+  #historyList li:last-child,
+  #topHistoryList li:last-child{ border-bottom:none; }
+  #historyList li.best,
+  #topHistoryList li.best{ color:var(--accent); font-weight:bold; }
   #historyList li.current{
     background:rgba(255,210,63,0.18);
     border-radius:8px;
   }
-  #historyList .rankNum{ opacity:0.6; width:28px; }
+  #historyList .rankNum,
+  #topHistoryList .rankNum{ opacity:0.6; width:28px; }
 
   #endButtons{ display:flex; gap:14px; flex-wrap:wrap; justify-content:center; }
   #endButtons button{ font-size:17px; padding:12px 26px; }
@@ -314,6 +322,18 @@
   #shareNote{
     margin-top:12px; font-size:13px; opacity:0.85; min-height:18px;
   }
+  #topBtn{
+    margin-top:16px;
+    border-radius:40px;
+    background:linear-gradient(180deg,#9aa3ad,#6b7480);
+    color:#fff;
+    border:none;
+    box-shadow:0 6px 0 #4a5159, 0 10px 18px rgba(0,0,0,0.35);
+    font-size:14px;
+    padding:9px 22px;
+    letter-spacing:2px;
+  }
+  #topBtn:active{ transform:translateY(4px); box-shadow:0 2px 0 #4a5159; }
 
   .hit-pop{
     position:absolute; pointer-events:none; z-index:60;
@@ -453,7 +473,7 @@
     #endScreen h2{ font-size:26px; }
     #finalScore{ font-size:60px; }
     #titleBadge{ font-size:15px; padding:10px 28px; }
-    #historyBox{ min-width:0; width:78vw; max-width:320px; padding:10px 14px 12px; }
+    #historyBox, #topHistoryBox{ min-width:0; width:78vw; max-width:320px; padding:10px 14px 12px; }
     #endButtons button{ font-size:15px; padding:11px 20px; }
     button{ font-size:16px; padding:12px 28px; }
     .hit-pop{ font-size:22px; }
@@ -517,8 +537,12 @@
 
   <div id="startScreen">
     <h1>🎯 ピースフル・レンジ</h1>
-    <p>マウスで狙いを定めてクリック！<br>的を撃って高得点を狙おう。金の的はボーナス、はずすとコンボが途切れるよ。<br>制限時間は30秒。</p>
+    <p>丸い的を狙って高得点を狙おう。金の的はボーナス、続けて当てるとコンボになるよ。<br>制限時間は30秒。</p>
     <button id="startBtn">スタート</button>
+    <div id="topHistoryBox">
+      <div id="topHistoryTitle">🏆 ハイスコア履歴</div>
+      <ol id="topHistoryList"></ol>
+    </div>
   </div>
 
   <div id="endScreen" style="display:none;">
@@ -540,6 +564,7 @@
       <button id="shareBtn">📤 スコアを共有</button>
     </div>
     <div id="shareNote"></div>
+    <button id="topBtn">⬅ TOPに戻る</button>
   </div>
 </div>
 
@@ -565,6 +590,8 @@
   const devCloseBtn = document.getElementById('devCloseBtn');
   const devNote = document.getElementById('devNote');
   const historyList = document.getElementById('historyList');
+  const topHistoryList = document.getElementById('topHistoryList');
+  const topBtn = document.getElementById('topBtn');
   const shareBtn = document.getElementById('shareBtn');
   const shareNote = document.getElementById('shareNote');
   const countdownEl = document.getElementById('countdown');
@@ -1182,7 +1209,7 @@
     titleBadge.className = 'tier-' + title.tier;
 
     const history = saveScoreToHistory(score);
-    renderHistory(history, score);
+    renderHistory(historyList, history, score);
     shareNote.textContent = '';
 
     setTimeout(()=>{ endScreen.style.display='flex'; }, 1800);
@@ -1215,21 +1242,21 @@
     return trimmed;
   }
 
-  function renderHistory(history, currentScore){
-    historyList.innerHTML = '';
+  function renderHistory(listEl, history, currentScore){
+    listEl.innerHTML = '';
     if(history.length === 0){
       const li = document.createElement('li');
       li.textContent = 'まだ記録がありません';
-      historyList.appendChild(li);
+      listEl.appendChild(li);
       return;
     }
     history.forEach((h, i)=>{
       const li = document.createElement('li');
       if(i===0) li.classList.add('best');
       // 今回のスコアと一致する最初の行をハイライト(簡易判定)
-      if(h.score === currentScore && !li.dataset.matched && !historyList.dataset.matchedOnce){
+      if(currentScore !== undefined && h.score === currentScore && !listEl.dataset.matchedOnce){
         li.classList.add('current');
-        historyList.dataset.matchedOnce = '1';
+        listEl.dataset.matchedOnce = '1';
       }
       const rankSpan = document.createElement('span');
       rankSpan.className = 'rankNum';
@@ -1238,9 +1265,9 @@
       scoreSpan.textContent = h.score + ' pt';
       li.appendChild(rankSpan);
       li.appendChild(scoreSpan);
-      historyList.appendChild(li);
+      listEl.appendChild(li);
     });
-    delete historyList.dataset.matchedOnce;
+    delete listEl.dataset.matchedOnce;
   }
 
   function buildShareUrl(s){
@@ -1253,7 +1280,7 @@
   async function shareScore(){
     const shareUrl = buildShareUrl(score);
     const title = getTitleFor(score);
-    const shareText = `🎯 ピースフル・レンジで ${score}pt(${title.name})を獲得！自分のスコアを超えられるかな？`;
+    const shareText = `🎯 ピースフル・レンジで ${score}pt(${title.name})を獲得！このスコアを超えられるかな？`;
     if(navigator.share){
       try{
         await navigator.share({ title:'ピースフル・レンジ', text:shareText, url:shareUrl });
@@ -1272,6 +1299,17 @@
   startBtn.addEventListener('click', beginCountdownThenStart);
   retryBtn.addEventListener('click', beginCountdownThenStart);
   shareBtn.addEventListener('click', shareScore);
+
+  function goToTop(){
+    endScreen.style.display = 'none';
+    countdownEl.style.display = 'none';
+    startScreen.style.display = 'flex';
+    renderHistory(topHistoryList, loadHistory());
+  }
+  topBtn.addEventListener('click', goToTop);
+
+  // TOP画面表示時にもハイスコア履歴を表示
+  renderHistory(topHistoryList, loadHistory());
 
   // 共有URLでアクセスされた場合、スタート画面に挑戦状を表示
   (function checkSharedScore(){

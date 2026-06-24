@@ -1,4 +1,4 @@
-const CACHE_NAME = 'peaceful-range-v1';
+const CACHE_NAME = 'peaceful-range-v2';
 const ASSETS = [
   './shooting_game.html',
   './manifest.json',
